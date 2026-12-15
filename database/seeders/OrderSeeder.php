@@ -38,7 +38,7 @@ class OrderSeeder extends Seeder
             ->get()
             ->all();
 
-        if ($userIds === [] || $tickets === []) {
+        if (empty($userIds) || empty($tickets)) {
             $this->command?->warn('Cannot seed orders without users and tickets.');
             return;
         }
@@ -149,7 +149,7 @@ class OrderSeeder extends Seeder
             }
         }
 
-        if ($orderChunk !== []) {
+        if (! empty($orderChunk)) {
             $insertedPayments += count($paymentChunk);
             $this->flushChunks($orderChunk, $itemChunk, $paymentChunk);
         }
@@ -170,7 +170,7 @@ class OrderSeeder extends Seeder
             DB::table('orders')->insert($orderChunk);
             DB::table('order_items')->insert($itemChunk);
 
-            if ($paymentChunk !== []) {
+            if (! empty($paymentChunk)) {
                 DB::table('payments')->insert($paymentChunk);
             }
         });

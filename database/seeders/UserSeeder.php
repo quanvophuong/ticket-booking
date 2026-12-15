@@ -73,7 +73,7 @@ class UserSeeder extends Seeder
             }
         }
 
-        if ($chunk !== []) {
+        if (! empty($chunk)) {
             DB::table('users')->insert($chunk);
         }
 

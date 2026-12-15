@@ -120,7 +120,7 @@ class TicketSeeder extends Seeder
             }
         }
 
-        if ($chunk !== []) {
+        if (! empty($chunk)) {
             DB::table('tickets')->insert($chunk);
         }
 
