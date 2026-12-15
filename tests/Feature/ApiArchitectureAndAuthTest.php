@@ -151,7 +151,7 @@ class ApiArchitectureAndAuthTest extends TestCase
         $nextCursor = $page1->json('meta.next_cursor');
         $this->assertNotEmpty($nextCursor);
 
-        $page2 = $this->getJson('/api/v1/tickets?status=published&per_page=2&cursor=' . urlencode($nextCursor));
+        $page2 = $this->getJson('/api/v1/tickets?status=published&per_page=2&cursor='.urlencode($nextCursor));
         $page2->assertOk()
             ->assertJsonCount(1, 'data');
     }

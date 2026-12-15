@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\Backoffice\AuthController as BackofficeAuthController;
 use App\Http\Controllers\Api\OrderController;
 use App\Http\Controllers\Api\TicketController;
 use Illuminate\Support\Facades\Route;
@@ -44,11 +45,29 @@ Route::prefix('v1')
                 Route::get('/{order}', [OrderController::class, 'show'])->whereNumber('order')->name('show');
             });
 
-        // Admin-only Routes (RBAC: role:admin)
+        // Admin-only Routes (Legacy Week 1 RBAC - deprecated in favor of /api/v1/backoffice/tickets)
         Route::middleware(['auth:sanctum', 'role:admin'])
             ->prefix('admin')
             ->name('admin.')
             ->group(function (): void {
                 Route::post('/tickets', [TicketController::class, 'store'])->name('tickets.store');
+            });
+
+        // Dedicated Backoffice API Routes (Isolated Admin Guard + Spatie RBAC)
+        Route::prefix('backoffice')
+            ->name('backoffice.')
+            ->withoutMiddleware('throttle:api')
+            ->middleware('throttle:backoffice-api')
+            ->group(function (): void {
+                Route::prefix('auth')->name('auth.')->group(function (): void {
+                    Route::post('/login', [BackofficeAuthController::class, 'login'])
+                        ->middleware('throttle:backoffice-auth')
+                        ->name('login');
+
+                    Route::middleware('admin.api')->group(function (): void {
+                        Route::post('/logout', [BackofficeAuthController::class, 'logout'])->name('logout');
+                        Route::get('/me', [BackofficeAuthController::class, 'me'])->name('me');
+                    });
+                });
             });
     });

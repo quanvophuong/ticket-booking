@@ -9,6 +9,7 @@ use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
+use Spatie\Permission\Exceptions\UnauthorizedException;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
@@ -26,7 +27,7 @@ class ProblemDetailsRenderer
 
         $type = str_starts_with($typeSlug, 'http://') || str_starts_with($typeSlug, 'https://')
             ? $typeSlug
-            : self::BASE_TYPE_URI . '/' . $typeSlug;
+            : self::BASE_TYPE_URI.'/'.$typeSlug;
 
         $payload = array_merge([
             'type' => $type,
@@ -156,6 +157,26 @@ class ProblemDetailsRenderer
                 ! blank($retryAfter)
                     ? "Rate limit exceeded. Please retry after {$retryAfter} seconds."
                     : 'Rate limit exceeded. Please try again later.',
+                $extensions,
+            ];
+        }
+
+        if ($e instanceof UnauthorizedException) {
+            $extensions = [
+                'error_code' => 'INSUFFICIENT_PERMISSION',
+            ];
+            $requiredPermissions = $e->getRequiredPermissions();
+            if (! empty($requiredPermissions)) {
+                $extensions['required_permissions'] = $requiredPermissions;
+            }
+
+            return [
+                403,
+                'insufficient-permission',
+                'Forbidden',
+                ! blank($e->getMessage())
+                    ? $e->getMessage()
+                    : 'You do not have the required permission to perform this action.',
                 $extensions,
             ];
         }

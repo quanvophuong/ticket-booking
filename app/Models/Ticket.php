@@ -24,8 +24,11 @@ class Ticket extends Model
     use HasFactory;
 
     public const STATUS_DRAFT = 'draft';
+
     public const STATUS_PUBLISHED = 'published';
+
     public const STATUS_SOLD_OUT = 'sold_out';
+
     public const STATUS_CANCELLED = 'cancelled';
 
     protected function casts(): array

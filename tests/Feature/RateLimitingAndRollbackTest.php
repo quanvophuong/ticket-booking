@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Order;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Repositories\Contracts\OrderRepositoryInterface;
@@ -105,7 +106,7 @@ class RateLimitingAndRollbackTest extends TestCase
         $this->app->bind(OrderRepositoryInterface::class, function () {
             return new class extends EloquentOrderRepository
             {
-                public function createOrderGraph(array $orderData, array $itemsData, array $paymentData): \App\Models\Order
+                public function createOrderGraph(array $orderData, array $itemsData, array $paymentData): Order
                 {
                     throw new RuntimeException('Simulated payment persistence crash');
                 }
@@ -152,7 +153,7 @@ class RateLimitingAndRollbackTest extends TestCase
         $this->app->bind(OrderRepositoryInterface::class, function () {
             return new class extends EloquentOrderRepository
             {
-                public function createOrderGraph(array $orderData, array $itemsData, array $paymentData): \App\Models\Order
+                public function createOrderGraph(array $orderData, array $itemsData, array $paymentData): Order
                 {
                     $pdoException = new PDOException('Deadlock found when trying to get lock; try restarting transaction');
                     $pdoException->errorInfo = ['40001', 1213, 'Deadlock found when trying to get lock'];

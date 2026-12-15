@@ -59,7 +59,7 @@ class AuthController extends Controller
     }
 
     /**
-     * @param array<string, mixed> $result
+     * @param  array<string, mixed>  $result
      * @return array<string, mixed>
      */
     private function formatAuthPayload(array $result, Request $request): array

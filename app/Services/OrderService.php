@@ -68,7 +68,7 @@ class OrderService implements OrderServiceInterface
                         $ticket = $this->ticketRepository->findByIdForUpdate($ticketId);
 
                         if (empty($ticket)) {
-                            throw (new ModelNotFoundException())->setModel(Ticket::class, [$ticketId]);
+                            throw (new ModelNotFoundException)->setModel(Ticket::class, [$ticketId]);
                         }
 
                         if ($ticket->status === Ticket::STATUS_SOLD_OUT || $ticket->available_stock <= 0) {
@@ -200,7 +200,7 @@ class OrderService implements OrderServiceInterface
         $order = $this->orderRepository->findByIdForUser($orderId, $user->id);
 
         if (empty($order)) {
-            throw (new ModelNotFoundException())->setModel(Order::class, [$orderId]);
+            throw (new ModelNotFoundException)->setModel(Order::class, [$orderId]);
         }
 
         return $order;

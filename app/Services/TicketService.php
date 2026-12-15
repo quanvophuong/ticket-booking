@@ -29,7 +29,7 @@ class TicketService implements TicketServiceInterface
         $ticket = $this->ticketRepository->findById($id);
 
         if (empty($ticket)) {
-            throw (new ModelNotFoundException())->setModel(Ticket::class, [$id]);
+            throw (new ModelNotFoundException)->setModel(Ticket::class, [$id]);
         }
 
         return $ticket;

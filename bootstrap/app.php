@@ -1,12 +1,17 @@
 <?php
 
 use App\Exceptions\ProblemDetailsRenderer;
+use App\Http\Middleware\EnsureAdminApiAuthenticated;
+use App\Http\Middleware\EnsureAdminAuthenticated;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Spatie\Permission\Middleware\PermissionMiddleware;
+use Spatie\Permission\Middleware\RoleMiddleware;
+use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -16,15 +21,29 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->statefulApi();
         $middleware->prependToGroup('api', ForceJsonResponse::class);
 
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
+            'admin.auth' => EnsureAdminAuthenticated::class,
+            'admin.api' => EnsureAdminApiAuthenticated::class,
+            'permission' => PermissionMiddleware::class,
+            'spatie.role' => RoleMiddleware::class,
+            'role_or_permission' => RoleOrPermissionMiddleware::class,
         ]);
 
-        $middleware->redirectGuestsTo(
-            fn (Request $request) => ($request->is('api/*') || $request->expectsJson()) ? null : '/login',
-        );
+        $middleware->redirectGuestsTo(function (Request $request): ?string {
+            if ($request->is('api/*') || $request->expectsJson()) {
+                return null;
+            }
+
+            if ($request->is('backoffice*') || $request->is('telescope*') || $request->is('totem*')) {
+                return '/backoffice/login';
+            }
+
+            return '/login';
+        });
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

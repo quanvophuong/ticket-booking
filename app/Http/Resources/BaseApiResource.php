@@ -34,8 +34,8 @@ abstract class BaseApiResource extends JsonResource
     /**
      * Build a standardized standalone JSON success response (e.g. logout, token responses).
      *
-     * @param array<string, mixed> $data
-     * @param array<string, mixed> $meta
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $meta
      */
     public static function messageResponse(
         string $message,

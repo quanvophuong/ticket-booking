@@ -20,6 +20,8 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             TicketSeeder::class,
             OrderSeeder::class,
+            BackofficePermissionSeeder::class,
+            AdminSeeder::class,
         ]);
 
         $elapsed = round(microtime(true) - $startedAt, 2);

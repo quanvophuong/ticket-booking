@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 class TicketSeeder extends Seeder
 {
     public const TOTAL_TICKETS = 30_000;
+
     public const CHUNK_SIZE = 2_000;
 
     private const VENUES = [
@@ -53,6 +54,7 @@ class TicketSeeder extends Seeder
 
         if ($remaining <= 0) {
             $this->command?->info("Tickets table already has {$existingCount} records. Skipping.");
+
             return;
         }
 
@@ -124,6 +126,6 @@ class TicketSeeder extends Seeder
             DB::table('tickets')->insert($chunk);
         }
 
-        $this->command?->info("Seeded {$remaining} tickets (total: " . DB::table('tickets')->count() . ').');
+        $this->command?->info("Seeded {$remaining} tickets (total: ".DB::table('tickets')->count().').');
     }
 }

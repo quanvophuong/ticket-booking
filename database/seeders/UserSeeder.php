@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Hash;
 class UserSeeder extends Seeder
 {
     public const TOTAL_USERS = 5_000;
+
     public const CHUNK_SIZE = 2_000;
 
     public function run(): void
@@ -48,6 +49,7 @@ class UserSeeder extends Seeder
 
         if ($remaining <= 0) {
             $this->command?->info("Users table already has {$existingCount} records. Skipping.");
+
             return;
         }
 
@@ -77,6 +79,6 @@ class UserSeeder extends Seeder
             DB::table('users')->insert($chunk);
         }
 
-        $this->command?->info("Seeded {$remaining} users (total: " . DB::table('users')->count() . ').');
+        $this->command?->info("Seeded {$remaining} users (total: ".DB::table('users')->count().').');
     }
 }

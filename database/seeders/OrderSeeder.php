@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\DB;
 class OrderSeeder extends Seeder
 {
     public const TOTAL_ORDERS = 50_000;
+
     public const CHUNK_SIZE = 2_000;
 
     private const PAYMENT_METHODS = [
@@ -28,6 +29,7 @@ class OrderSeeder extends Seeder
 
         if ($remaining <= 0) {
             $this->command?->info("Orders table already has {$existingCount} records. Skipping.");
+
             return;
         }
 
@@ -40,6 +42,7 @@ class OrderSeeder extends Seeder
 
         if (empty($userIds) || empty($tickets)) {
             $this->command?->warn('Cannot seed orders without users and tickets.');
+
             return;
         }
 
@@ -109,7 +112,7 @@ class OrderSeeder extends Seeder
                 $paymentChunk[] = [
                     'order_id' => $orderId,
                     'payment_method' => self::PAYMENT_METHODS[$orderId % $methodCount],
-                    'transaction_ref' => sprintf('TXN-%08d-%s', $orderId, strtoupper(substr(md5('txn-' . $orderId), 0, 10))),
+                    'transaction_ref' => sprintf('TXN-%08d-%s', $orderId, strtoupper(substr(md5('txn-'.$orderId), 0, 10))),
                     'amount' => $totalAmount,
                     'status' => Payment::STATUS_COMPLETED,
                     'paid_at' => $paidAt,
@@ -160,9 +163,9 @@ class OrderSeeder extends Seeder
     }
 
     /**
-     * @param array<int, array<string, mixed>> $orderChunk
-     * @param array<int, array<string, mixed>> $itemChunk
-     * @param array<int, array<string, mixed>> $paymentChunk
+     * @param  array<int, array<string, mixed>>  $orderChunk
+     * @param  array<int, array<string, mixed>>  $itemChunk
+     * @param  array<int, array<string, mixed>>  $paymentChunk
      */
     private function flushChunks(array $orderChunk, array $itemChunk, array $paymentChunk): void
     {

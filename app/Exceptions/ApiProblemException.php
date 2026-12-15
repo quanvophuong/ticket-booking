@@ -7,7 +7,7 @@ use Exception;
 class ApiProblemException extends Exception
 {
     /**
-     * @param array<string, mixed> $extensions
+     * @param  array<string, mixed>  $extensions
      */
     public function __construct(
         string $detail,

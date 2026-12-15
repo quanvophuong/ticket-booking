@@ -9,7 +9,7 @@ use Illuminate\Contracts\Pagination\CursorPaginator;
 interface OrderServiceInterface
 {
     /**
-     * @param array<int, array{ticket_id: int, quantity: int}> $items
+     * @param  array<int, array{ticket_id: int, quantity: int}>  $items
      */
     public function placeOrder(
         User $user,
@@ -19,7 +19,7 @@ interface OrderServiceInterface
     ): Order;
 
     /**
-     * @param array<string, mixed> $filters
+     * @param  array<string, mixed>  $filters
      */
     public function listUserOrders(User $user, array $filters = [], int $perPage = 15): CursorPaginator;
 

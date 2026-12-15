@@ -16,7 +16,8 @@ class BenchmarkMysqlWeek1Command extends Command
     public function handle(): int
     {
         if (DB::getDriverName() !== 'mysql') {
-            $this->error('This benchmark command requires a MySQL connection (current: ' . DB::getDriverName() . ').');
+            $this->error('This benchmark command requires a MySQL connection (current: '.DB::getDriverName().').');
+
             return self::FAILURE;
         }
 
@@ -124,10 +125,11 @@ class BenchmarkMysqlWeek1Command extends Command
 
         if (empty($pivot)) {
             $this->warn('Not enough published tickets to test offset 15,000.');
+
             return;
         }
 
-        $sqlOffset = <<<SQL
+        $sqlOffset = <<<'SQL'
             EXPLAIN ANALYZE
             SELECT id, title, price, available_stock, sale_start_at, status
             FROM tickets
