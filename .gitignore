@@ -27,3 +27,4 @@ Homestead.yaml
 Thumbs.db
 docker/nginx/ssl/*.pem
 /resources/backoffice-theme
+.gitnexus/
