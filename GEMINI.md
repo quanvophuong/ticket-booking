@@ -24,7 +24,19 @@
   - Cursor Pagination bám sát Composite Index + `DB::transaction` kèm `lockForUpdate()` sắp xếp theo `ticket_id` chống Deadlock.
   - Lệnh benchmark `php artisan db:benchmark-week1` & báo cáo `docs/week1-mysql-optimization.md` + 9/9 Feature/Unit tests pass.
 
-## 3. Week 2 Goals (v2.0 - Concurrency & Redis - Tiếp theo)
+## 3. Backoffice Portal (`001-backoffice` - Đã hoàn thành 100%)
+- **Isolated Admin Guard & Auth (`/backoffice`, `/api/v1/backoffice/...`):**
+  - Tách riêng bảng `admins`, guard `admin`, provider `admins`, password broker `admins` (`config/auth.php`).
+  - Hỗ trợ Web Session + Remember Me + Forgot/Reset Password + intended redirect (`/backoffice/login`), đồng bộ Sanctum stateful API (`admin.api`).
+- **RBAC (`spatie/laravel-permission`):**
+  - 7 modules / 32 permissions (`guard_name = 'admin'`), `Gate::before` cho `Super Admin`, UI Permission Tree dạng Master-Detail + Progress Bar, CRUD Roles & Admins.
+- **Business Modules (Server-side DataTable + Reusable Blade Components):**
+  - Đầy đủ CRUD + filter + shared Date Range Modal (`<x-backoffice.filter-bar>`, `<x-backoffice.date-range-input>`, `<x-backoffice.modal>`) cho `Users`, `Tickets`, `Orders`, `Payments` và `Dashboard` KPIs.
+  - Xử lý tồn kho nguyên tử (`lockForUpdate()` sắp xếp `ticket_id`, hoàn tồn kho khi hủy/xóa/refund đơn) và chống N+1 (`with(['user', 'items.ticket', 'payments'])`).
+- **Observability & Scheduler:**
+  - `laravel/telescope` (`/telescope`) & `studio/laravel-totem` (`/totem`, prefix `totem_`) bảo vệ chặt chẽ chỉ cho `Super Admin` trên guard `admin` + `scheduler` service (`php artisan schedule:work`) trong `docker-compose.yml`.
+
+## 4. Week 2 Goals (v2.0 - Concurrency & Redis - Tiếp theo)
 - Redis Cache-Aside, Invalidation, chống Cache Stampede.
 - Redis Distributed Lock + Lua Script trừ tồn kho nguyên tử (chống overselling).
 - Middleware Idempotency Key chống duplicate orders.

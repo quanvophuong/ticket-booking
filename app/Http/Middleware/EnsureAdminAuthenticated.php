@@ -25,15 +25,20 @@ class EnsureAdminAuthenticated
                 throw new AuthenticationException('Unauthenticated.', [Admin::GUARD_NAME]);
             }
 
-            return redirect()->guest('/backoffice/login');
+            return redirect()->guest(route('backoffice.login'));
         }
 
         if (! ($admin instanceof Admin) || ! (bool) data_get($admin, 'is_active', false)) {
+            $intendedUrl = $request->isMethod('GET') ? $request->fullUrl() : '';
             $guard->logout();
 
             if ($request->hasSession()) {
                 $request->session()->invalidate();
                 $request->session()->regenerateToken();
+
+                if (! blank($intendedUrl)) {
+                    $request->session()->put('url.intended', $intendedUrl);
+                }
             }
 
             if ($request->expectsJson()) {
@@ -46,10 +51,12 @@ class EnsureAdminAuthenticated
                 );
             }
 
-            return redirect('/backoffice/login')->withErrors([
+            return redirect()->route('backoffice.login')->withErrors([
                 'email' => 'Your administrator account is currently inactive.',
             ]);
         }
+
+        $admin->loadMissing(['roles.permissions', 'permissions']);
 
         Auth::shouldUse(Admin::GUARD_NAME);
         $request->setUserResolver(static fn (): Admin => $admin);

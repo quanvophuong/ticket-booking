@@ -8,6 +8,20 @@ use Illuminate\Contracts\Pagination\CursorPaginator;
 
 class EloquentTicketRepository implements TicketRepositoryInterface
 {
+    /**
+     * @var array<string, string>
+     */
+    private const SORTABLE_COLUMNS = [
+        'id' => 'id',
+        'title' => 'title',
+        'price' => 'price',
+        'total_stock' => 'total_stock',
+        'available_stock' => 'available_stock',
+        'sale_start_at' => 'sale_start_at',
+        'status' => 'status',
+        'created_at' => 'created_at',
+    ];
+
     public function paginateWithCursor(array $filters = [], int $perPage = 15): CursorPaginator
     {
         $query = Ticket::query();
@@ -33,9 +47,72 @@ class EloquentTicketRepository implements TicketRepositoryInterface
             ->cursorPaginate($perPage);
     }
 
+    public function paginateForDataTable(array $params): array
+    {
+        $baseQuery = Ticket::query();
+        $recordsTotal = (clone $baseQuery)->count();
+
+        $filteredQuery = (clone $baseQuery)->withCount('orderItems');
+
+        $search = (string) data_get($params, 'search', '');
+        if (! blank($search)) {
+            $filteredQuery->where(function ($subQuery) use ($search): void {
+                $subQuery->where('title', 'like', "%{$search}%")
+                    ->orWhere('venue', 'like', "%{$search}%");
+            });
+        }
+
+        $status = (string) data_get($params, 'status', '');
+        if (! blank($status)) {
+            $filteredQuery->where('status', $status);
+        }
+
+        $saleFrom = (string) data_get($params, 'sale_from', '');
+        $saleTo = (string) data_get($params, 'sale_to', '');
+        $dateRange = (string) data_get($params, 'date_range', '');
+
+        if ((blank($saleFrom) || blank($saleTo)) && ! blank($dateRange) && str_contains($dateRange, ' - ')) {
+            $parts = explode(' - ', $dateRange, 2);
+            $saleFrom = trim((string) data_get($parts, 0, ''));
+            $saleTo = trim((string) data_get($parts, 1, ''));
+        }
+
+        if (! blank($saleFrom)) {
+            $filteredQuery->where('sale_start_at', '>=', $saleFrom.' 00:00:00');
+        }
+
+        if (! blank($saleTo)) {
+            $filteredQuery->where('sale_start_at', '<=', $saleTo.' 23:59:59');
+        }
+
+        $recordsFiltered = (clone $filteredQuery)->count();
+
+        $requestedSort = (string) data_get($params, 'sort_by', 'id');
+        $sortColumn = (string) data_get(self::SORTABLE_COLUMNS, $requestedSort, 'id');
+        $sortDir = strtolower((string) data_get($params, 'sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
+
+        $start = max(0, (int) data_get($params, 'start', 0));
+        $length = max(1, min((int) data_get($params, 'length', 15), 100));
+
+        $items = $filteredQuery
+            ->orderBy($sortColumn, $sortDir)
+            ->orderBy('id', 'asc')
+            ->skip($start)
+            ->take($length)
+            ->get();
+
+        return [
+            'recordsTotal' => $recordsTotal,
+            'recordsFiltered' => $recordsFiltered,
+            'items' => $items,
+        ];
+    }
+
     public function findById(int $id): ?Ticket
     {
-        return Ticket::query()->find($id);
+        return Ticket::query()
+            ->withCount('orderItems')
+            ->find($id);
     }
 
     public function findByIdForUpdate(int $id): ?Ticket
@@ -48,14 +125,21 @@ class EloquentTicketRepository implements TicketRepositoryInterface
 
     public function create(array $data): Ticket
     {
-        return Ticket::query()->create($data);
+        $ticket = Ticket::query()->create($data);
+
+        return $ticket->loadCount('orderItems');
     }
 
     public function update(Ticket $ticket, array $data): Ticket
     {
         $ticket->update($data);
 
-        return $ticket->refresh();
+        return $ticket->refresh()->loadCount('orderItems');
+    }
+
+    public function delete(Ticket $ticket): void
+    {
+        $ticket->delete();
     }
 
     public function deductStock(Ticket $ticket, int $quantity): Ticket
@@ -65,6 +149,20 @@ class EloquentTicketRepository implements TicketRepositoryInterface
         $ticket->available_stock = $remaining;
         if ($remaining === 0) {
             $ticket->status = Ticket::STATUS_SOLD_OUT;
+        }
+
+        $ticket->save();
+
+        return $ticket;
+    }
+
+    public function restoreStock(Ticket $ticket, int $quantity): Ticket
+    {
+        $restored = min($ticket->total_stock, $ticket->available_stock + $quantity);
+
+        $ticket->available_stock = $restored;
+        if ($ticket->status === Ticket::STATUS_SOLD_OUT && $restored > 0) {
+            $ticket->status = Ticket::STATUS_PUBLISHED;
         }
 
         $ticket->save();

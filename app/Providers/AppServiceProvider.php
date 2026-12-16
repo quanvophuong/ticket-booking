@@ -5,15 +5,37 @@ namespace App\Providers;
 use App\Models\Admin;
 use App\Repositories\Contracts\AdminRepositoryInterface;
 use App\Repositories\Contracts\OrderRepositoryInterface;
+use App\Repositories\Contracts\PaymentRepositoryInterface;
+use App\Repositories\Contracts\PermissionRepositoryInterface;
+use App\Repositories\Contracts\RoleRepositoryInterface;
 use App\Repositories\Contracts\TicketRepositoryInterface;
+use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Repositories\Eloquent\EloquentAdminRepository;
 use App\Repositories\Eloquent\EloquentOrderRepository;
+use App\Repositories\Eloquent\EloquentPaymentRepository;
+use App\Repositories\Eloquent\EloquentPermissionRepository;
+use App\Repositories\Eloquent\EloquentRoleRepository;
 use App\Repositories\Eloquent\EloquentTicketRepository;
+use App\Repositories\Eloquent\EloquentUserRepository;
 use App\Services\AuthService;
+use App\Services\Backoffice\AdminService;
 use App\Services\Backoffice\BackofficeAuthService;
+use App\Services\Backoffice\BackofficeOrderService;
+use App\Services\Backoffice\BackofficePaymentService;
+use App\Services\Backoffice\BackofficeTicketService;
+use App\Services\Backoffice\BackofficeUserService;
+use App\Services\Backoffice\DashboardService;
+use App\Services\Backoffice\RoleService;
+use App\Services\Contracts\AdminServiceInterface;
 use App\Services\Contracts\AuthServiceInterface;
 use App\Services\Contracts\BackofficeAuthServiceInterface;
+use App\Services\Contracts\BackofficeOrderServiceInterface;
+use App\Services\Contracts\BackofficePaymentServiceInterface;
+use App\Services\Contracts\BackofficeTicketServiceInterface;
+use App\Services\Contracts\BackofficeUserServiceInterface;
+use App\Services\Contracts\DashboardServiceInterface;
 use App\Services\Contracts\OrderServiceInterface;
+use App\Services\Contracts\RoleServiceInterface;
 use App\Services\Contracts\TicketServiceInterface;
 use App\Services\OrderService;
 use App\Services\TicketService;
@@ -23,6 +45,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Studio\Totem\Totem;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -35,12 +58,23 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(TicketRepositoryInterface::class, EloquentTicketRepository::class);
         $this->app->bind(OrderRepositoryInterface::class, EloquentOrderRepository::class);
         $this->app->bind(AdminRepositoryInterface::class, EloquentAdminRepository::class);
+        $this->app->bind(PermissionRepositoryInterface::class, EloquentPermissionRepository::class);
+        $this->app->bind(RoleRepositoryInterface::class, EloquentRoleRepository::class);
+        $this->app->bind(UserRepositoryInterface::class, EloquentUserRepository::class);
+        $this->app->bind(PaymentRepositoryInterface::class, EloquentPaymentRepository::class);
 
         // Service Bindings
         $this->app->bind(TicketServiceInterface::class, TicketService::class);
         $this->app->bind(OrderServiceInterface::class, OrderService::class);
         $this->app->bind(AuthServiceInterface::class, AuthService::class);
         $this->app->bind(BackofficeAuthServiceInterface::class, BackofficeAuthService::class);
+        $this->app->bind(RoleServiceInterface::class, RoleService::class);
+        $this->app->bind(AdminServiceInterface::class, AdminService::class);
+        $this->app->bind(BackofficeUserServiceInterface::class, BackofficeUserService::class);
+        $this->app->bind(BackofficeTicketServiceInterface::class, BackofficeTicketService::class);
+        $this->app->bind(BackofficeOrderServiceInterface::class, BackofficeOrderService::class);
+        $this->app->bind(BackofficePaymentServiceInterface::class, BackofficePaymentService::class);
+        $this->app->bind(DashboardServiceInterface::class, DashboardService::class);
     }
 
     /**
@@ -67,6 +101,16 @@ class AppServiceProvider extends ServiceProvider
 
             return null;
         });
+
+        if (class_exists(Totem::class)) {
+            Totem::auth(function ($request): bool {
+                $admin = auth(Admin::GUARD_NAME)->user();
+
+                return $admin instanceof Admin
+                    && $admin->is_active
+                    && $admin->isSuperAdmin();
+            });
+        }
     }
 
     /**

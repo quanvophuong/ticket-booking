@@ -18,12 +18,12 @@ Khảo sát trực tiếp thư mục `resources/backoffice-theme/keen_v1.3.1/kee
 - **Build Tools cũ (`theme/default/tools/`)**: Sử dụng **Gulp 4 + node_modules** từ năm 2018–2019 (`184 MB`), **không tương thích** với Node/Vite hiện đại và không cần chạy lại vì `theme/classic/assets/` đã là bản build hoàn chỉnh.
 - **Chiến lược tích hợp với Laravel (`Vite + Tailwind CSS v4`)**:
   - Storefront dùng `vite.config.js` (`Tailwind CSS v4`).
-  - Backoffice dùng **riêng layout Blade + static assets đã tinh lọc tại `public/backoffice/assets/`** (Bootstrap 4.1.3 của Keen), **tách biệt hoàn toàn** với `resources/css/app.css` (Tailwind v4) để tránh xung đột class/reset CSS giữa Bootstrap 4 và Tailwind 4.
-  - JS nghiệp vụ Backoffice viết bằng module sạch (ES6/jQuery) tại `public/backoffice/js/`, gọi API qua `fetch`/jQuery AJAX kèm `X-CSRF-TOKEN` và xử lý chuẩn lỗi RFC 7807.
+  - Backoffice dùng **riêng layout Blade + static assets đã tinh lọc tại `public/vendor/backoffice/assets/`** (Bootstrap 4.1.3 của Keen), **tách biệt hoàn toàn** với `resources/css/app.css` (Tailwind v4) để tránh xung đột class/reset CSS giữa Bootstrap 4 và Tailwind 4.
+  - JS nghiệp vụ Backoffice viết bằng module sạch (ES6/jQuery) tại `public/vendor/backoffice/js/`, gọi API qua `fetch`/jQuery AJAX kèm `X-CSRF-TOKEN` và xử lý chuẩn lỗi RFC 7807.
 
 ### 1.2. Danh sách Tài nguyên Thừa Cần Xóa Bỏ (363.4 MB → ~6–8 MB)
 
-Sau khi trích xuất các asset cốt lõi sang `public/backoffice/assets/`, toàn bộ thư mục `resources/backoffice-theme/` sẽ được gỡ bỏ hoàn toàn. Bảng chi tiết phần loại bỏ vs giữ lại:
+Sau khi trích xuất các asset cốt lõi sang `public/vendor/backoffice/assets/`, toàn bộ thư mục `resources/backoffice-theme/` sẽ được gỡ bỏ hoàn toàn. Bảng chi tiết phần loại bỏ vs giữ lại:
 
 | Nhóm tài nguyên trong `keen_v1.3.1` | Dung lượng | Quyết định | Chi tiết xóa bỏ / giữ lại |
 | :--- | :--- | :--- | :--- |
@@ -41,7 +41,7 @@ Sau khi trích xuất các asset cốt lõi sang `public/backoffice/assets/`, to
 
 ### 1.3. Cấu trúc Core Assets & Blade Views được giữ lại
 
-**Assets tinh gọn tại `public/backoffice/assets/` (~6–8 MB):**
+**Assets tinh gọn tại `public/vendor/backoffice/assets/` (~6–8 MB):**
 - `css/style.bundle.min.css`, `css/skins/header/base/light.min.css`, `css/skins/header/menu/light.min.css`, `css/skins/brand/navy.min.css`, `css/skins/aside/navy.min.css`, `css/login-v1.min.css`
 - `vendors/mandatory/`: `jquery.min.js`, `popper.min.js`, `bootstrap.min.js`, `js.cookie.js`, `moment.min.js`, `perfect-scrollbar.min.css|js`, `sticky.min.js`, `tooltip.min.js`
 - `vendors/ui/`: `datatables.bundle.min.css|js`, `sweetalert2.min.css|js`, `toastr.min.css|js`, `bootstrap-select.min.css|js`, `bootstrap-datepicker3.min.css` + `bootstrap-datepicker.min.js`, `animate.min.css`, `jquery.blockUI.js`
@@ -49,7 +49,7 @@ Sau khi trích xuất các asset cốt lõi sang `public/backoffice/assets/`, to
 - `js/scripts.bundle.min.js`, `js/app.bundle.min.js`
 - `media/`: `logos/logo-6.png`, `logos/logo-4.png`, `logos/favicon.ico`, `misc/bg_1.jpg`, `users/default.jpg`
 
-**JS Helper & Module tại `public/backoffice/js/`:**
+**JS Helper & Module tại `public/vendor/backoffice/js/`:**
 - `backoffice-api.js`: Fetch/AJAX wrapper tự động đính kèm `X-CSRF-TOKEN`, `Accept: application/json`, parse RFC 7807 (`detail`, `errors`, `error_code`), hiển thị Toastr/SweetAlert2, và tự redirect `/backoffice/login` nếu gặp `401`.
 - `datatable-factory.js`: Khởi tạo chuẩn DataTables server-side (`serverSide: true`, `processing: true`), gắn bộ lọc nâng cao, giữ state an toàn và render nút thao tác theo `window.BACKOFFICE_PERMISSIONS`.
 - `permission-tree.js`: Logic render cây phân quyền dạng checkbox 2 cấp (Parent Module ↔ Child Permissions với trạng thái `checked` / `indeterminate` / `unchecked`).

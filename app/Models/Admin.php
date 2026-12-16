@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Notifications\BackofficeResetPasswordNotification;
 use Database\Factories\AdminFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -43,5 +44,13 @@ class Admin extends Authenticatable
     public function isSuperAdmin(): bool
     {
         return $this->hasRole(self::ROLE_SUPER_ADMIN);
+    }
+
+    /**
+     * Send the password reset notification routed to Backoffice reset URL.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new BackofficeResetPasswordNotification((string) $token));
     }
 }
