@@ -21,6 +21,7 @@ class OrderController extends Controller
         0 => 'id',
         1 => 'user_id',
         2 => 'total_amount',
+        // Index 3 is the computed, non-sortable `items_count` column.
         4 => 'status',
         5 => 'created_at',
     ];
@@ -31,12 +32,13 @@ class OrderController extends Controller
 
     public function index(ListOrdersRequest $request): JsonResponse
     {
+        $validated = $request->validated();
         $params = DataTableQuery::parse($request->all(), self::DATATABLE_COLUMNS, 'id', 'desc');
-        $params['status'] = $request->input('status');
-        $params['user_id'] = $request->input('user_id');
-        $params['created_from'] = $request->input('created_from');
-        $params['created_to'] = $request->input('created_to');
-        $params['date_range'] = $request->input('date_range');
+        $params['status'] = data_get($validated, 'status');
+        $params['user_id'] = data_get($validated, 'user_id');
+        $params['created_from'] = data_get($validated, 'created_from');
+        $params['created_to'] = data_get($validated, 'created_to');
+        $params['date_range'] = data_get($validated, 'date_range');
 
         $result = $this->orderService->listOrdersForDataTable($params);
         $items = data_get($result, 'items', collect());

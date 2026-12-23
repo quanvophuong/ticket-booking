@@ -48,7 +48,7 @@ Route::prefix('v1')
             ->group(function (): void {
                 Route::get('/', [OrderController::class, 'index'])->name('index');
                 Route::post('/', [OrderController::class, 'store'])
-                    ->middleware('throttle:booking')
+                    ->middleware(['throttle:booking', 'idempotency'])
                     ->name('store');
                 Route::get('/{order}', [OrderController::class, 'show'])->whereNumber('order')->name('show');
             });

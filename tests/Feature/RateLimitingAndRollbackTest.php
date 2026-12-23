@@ -10,6 +10,7 @@ use App\Repositories\Eloquent\EloquentOrderRepository;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use PDOException;
 use RuntimeException;
 use Tests\TestCase;
@@ -17,6 +18,13 @@ use Tests\TestCase;
 class RateLimitingAndRollbackTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Redis::connection()->flushdb();
+    }
 
     public function test_auth_login_is_rate_limited_after_five_attempts_per_minute(): void
     {

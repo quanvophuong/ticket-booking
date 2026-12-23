@@ -2,13 +2,15 @@
 
 namespace App\Services\Backoffice;
 
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
 use App\Models\Order;
 use App\Models\Payment;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use App\Repositories\Contracts\PaymentRepositoryInterface;
-use App\Repositories\Contracts\TicketRepositoryInterface;
 use App\Services\Concerns\HandlesTransactions;
 use App\Services\Contracts\BackofficePaymentServiceInterface;
+use App\Services\Contracts\OrderStockCoordinatorInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -20,7 +22,7 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
     public function __construct(
         private readonly PaymentRepositoryInterface $paymentRepository,
         private readonly OrderRepositoryInterface $orderRepository,
-        private readonly TicketRepositoryInterface $ticketRepository,
+        private readonly OrderStockCoordinatorInterface $stockCoordinator,
     ) {}
 
     public function listPaymentsForDataTable(array $params): array
@@ -51,10 +53,10 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
                     throw (new ModelNotFoundException)->setModel(Order::class, [$orderId]);
                 }
 
-                $status = (string) data_get($data, 'status', Payment::STATUS_PENDING);
+                $status = PaymentStatus::from((string) data_get($data, 'status', PaymentStatus::PENDING->value));
                 $paidAt = data_get($data, 'paid_at');
 
-                if ($status === Payment::STATUS_COMPLETED && blank($paidAt)) {
+                if ($status === PaymentStatus::COMPLETED && blank($paidAt)) {
                     $paidAt = now();
                 }
 
@@ -68,12 +70,12 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
                     'payment_method' => (string) data_get($data, 'payment_method', 'bank_transfer'),
                     'transaction_ref' => $txRef,
                     'amount' => (float) data_get($data, 'amount', $order->total_amount),
-                    'status' => $status,
+                    'status' => $status->value,
                     'paid_at' => $paidAt,
                 ]);
 
-                if ($status === Payment::STATUS_COMPLETED && $order->status === Order::STATUS_PENDING) {
-                    $this->orderRepository->update($order, ['status' => Order::STATUS_PAID]);
+                if ($status === PaymentStatus::COMPLETED && $order->status === OrderStatus::PENDING->value) {
+                    $this->orderRepository->update($order, ['status' => OrderStatus::PAID->value]);
                 }
 
                 return $payment;
@@ -89,18 +91,20 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
 
     public function updatePayment(int $id, array $data): Payment
     {
+        $restoredQuantities = [];
+
         $payment = $this->executeInTransaction(
-            callback: function () use ($id, $data): Payment {
+            callback: function () use ($id, $data, &$restoredQuantities): Payment {
                 $payment = $this->paymentRepository->findByIdForUpdate($id);
 
                 if (empty($payment)) {
                     throw (new ModelNotFoundException)->setModel(Payment::class, [$id]);
                 }
 
-                $newStatus = (string) data_get($data, 'status', $payment->status);
+                $newStatus = PaymentStatus::from((string) data_get($data, 'status', $payment->status));
                 $paidAt = data_get($data, 'paid_at', $payment->paid_at);
 
-                if ($newStatus === Payment::STATUS_COMPLETED && blank($paidAt)) {
+                if ($newStatus === PaymentStatus::COMPLETED && blank($paidAt)) {
                     $paidAt = now();
                 }
 
@@ -108,7 +112,7 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
                     'payment_method' => (string) data_get($data, 'payment_method', $payment->payment_method),
                     'transaction_ref' => (string) data_get($data, 'transaction_ref', $payment->transaction_ref),
                     'amount' => data_get($data, 'amount', $payment->amount),
-                    'status' => $newStatus,
+                    'status' => $newStatus->value,
                     'paid_at' => $paidAt,
                 ];
 
@@ -116,17 +120,17 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
                 $order = $this->orderRepository->findByIdForUpdate((int) $updatedPayment->order_id);
 
                 if (! empty($order)) {
-                    if ($newStatus === Payment::STATUS_COMPLETED && $order->status === Order::STATUS_PENDING) {
-                        $this->orderRepository->update($order, ['status' => Order::STATUS_PAID]);
-                    } elseif ($newStatus === Payment::STATUS_REFUNDED && $order->status === Order::STATUS_PAID) {
+                    if ($newStatus === PaymentStatus::COMPLETED && $order->status === OrderStatus::PENDING->value) {
+                        $this->orderRepository->update($order, ['status' => OrderStatus::PAID->value]);
+                    } elseif ($newStatus === PaymentStatus::REFUNDED && $order->status === OrderStatus::PAID->value) {
                         $hasOtherCompleted = $order->payments
                             ->where('id', '!=', $updatedPayment->id)
-                            ->where('status', Payment::STATUS_COMPLETED)
+                            ->where('status', PaymentStatus::COMPLETED->value)
                             ->isNotEmpty();
 
                         if (! $hasOtherCompleted) {
-                            $this->restoreOrderStock($order);
-                            $this->orderRepository->update($order, ['status' => Order::STATUS_CANCELLED]);
+                            $restoredQuantities = $this->stockCoordinator->restoreInDb($order);
+                            $this->orderRepository->update($order, ['status' => OrderStatus::CANCELLED->value]);
                         }
                     }
                 }
@@ -136,6 +140,10 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
             operation: 'backoffice.payments.update',
             context: ['payment_id' => $id],
         );
+
+        if (! empty($restoredQuantities)) {
+            $this->stockCoordinator->syncDeltaAndInvalidateCaches($restoredQuantities, isRestore: true);
+        }
 
         Cache::forget('backoffice:dashboard:summary');
 
@@ -159,22 +167,5 @@ class BackofficePaymentService implements BackofficePaymentServiceInterface
         );
 
         Cache::forget('backoffice:dashboard:summary');
-    }
-
-    private function restoreOrderStock(Order $order): void
-    {
-        $quantitiesByTicket = [];
-        foreach ($order->items as $item) {
-            $ticketId = (int) $item->ticket_id;
-            $quantitiesByTicket[$ticketId] = (int) data_get($quantitiesByTicket, $ticketId, 0) + (int) $item->quantity;
-        }
-        ksort($quantitiesByTicket);
-
-        foreach ($quantitiesByTicket as $ticketId => $quantity) {
-            $ticket = $this->ticketRepository->findByIdForUpdate($ticketId);
-            if (! empty($ticket)) {
-                $this->ticketRepository->restoreStock($ticket, $quantity);
-            }
-        }
     }
 }

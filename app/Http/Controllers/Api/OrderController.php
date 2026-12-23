@@ -36,10 +36,11 @@ class OrderController extends Controller
     public function store(StoreOrderRequest $request): JsonResponse
     {
         $validated = $request->validated();
-        $headerKey = $request->header('Idempotency-Key');
+        $headerKey = trim((string) $request->header('Idempotency-Key', ''));
+        $bodyKey = trim((string) data_get($validated, 'idempotency_key', ''));
         $idempotencyKey = ! blank($headerKey)
             ? $headerKey
-            : data_get($validated, 'idempotency_key');
+            : (! blank($bodyKey) ? $bodyKey : null);
 
         $order = $this->orderService->placeOrder(
             user: $request->user(),

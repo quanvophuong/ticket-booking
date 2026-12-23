@@ -2,9 +2,11 @@
 
 namespace App\Services\Backoffice;
 
+use App\Enums\OrderStatus;
+use App\Enums\PaymentStatus;
+use App\Enums\TicketStatus;
 use App\Exceptions\ApiProblemException;
 use App\Models\Order;
-use App\Models\Payment;
 use App\Models\Ticket;
 use App\Models\User;
 use App\Repositories\Contracts\OrderRepositoryInterface;
@@ -12,6 +14,7 @@ use App\Repositories\Contracts\TicketRepositoryInterface;
 use App\Repositories\Contracts\UserRepositoryInterface;
 use App\Services\Concerns\HandlesTransactions;
 use App\Services\Contracts\BackofficeOrderServiceInterface;
+use App\Services\Contracts\OrderStockCoordinatorInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
@@ -20,26 +23,11 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
 {
     use HandlesTransactions;
 
-    /**
-     * @var array<int, string>
-     */
-    private const STOCK_HOLDING_STATUSES = [
-        Order::STATUS_PENDING,
-        Order::STATUS_PAID,
-    ];
-
-    /**
-     * @var array<int, string>
-     */
-    private const STOCK_RELEASED_STATUSES = [
-        Order::STATUS_CANCELLED,
-        Order::STATUS_EXPIRED,
-    ];
-
     public function __construct(
         private readonly OrderRepositoryInterface $orderRepository,
         private readonly TicketRepositoryInterface $ticketRepository,
         private readonly UserRepositoryInterface $userRepository,
+        private readonly OrderStockCoordinatorInterface $stockCoordinator,
     ) {}
 
     public function listOrdersForDataTable(array $params): array
@@ -67,23 +55,8 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
             throw (new ModelNotFoundException)->setModel(User::class, [$userId]);
         }
 
-        $items = (array) data_get($data, 'items', []);
-        $normalizedQuantities = [];
-
-        foreach ($items as $item) {
-            $ticketId = (int) data_get($item, 'ticket_id', 0);
-            $quantity = (int) data_get($item, 'quantity', 0);
-
-            if ($ticketId <= 0 || $quantity <= 0) {
-                continue;
-            }
-
-            $normalizedQuantities[$ticketId] = (int) data_get($normalizedQuantities, $ticketId, 0) + $quantity;
-        }
-
-        ksort($normalizedQuantities);
-
-        $orderStatus = (string) data_get($data, 'status', Order::STATUS_PENDING);
+        $normalizedQuantities = $this->stockCoordinator->normalizeItems((array) data_get($data, 'items', []));
+        $orderStatus = OrderStatus::from((string) data_get($data, 'status', OrderStatus::PENDING->value));
         $paymentMethod = (string) data_get($data, 'payment_method', 'bank_transfer');
         $idempotencyKey = data_get($data, 'idempotency_key');
 
@@ -95,7 +68,7 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
                 $paymentMethod,
                 $idempotencyKey,
             ): Order {
-                $totalAmount = 0.0;
+                $totalAmount = '0.00';
                 $orderItemsPayload = [];
 
                 foreach ($normalizedQuantities as $ticketId => $quantity) {
@@ -105,7 +78,9 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
                         throw (new ModelNotFoundException)->setModel(Ticket::class, [$ticketId]);
                     }
 
-                    if ($ticket->status === Ticket::STATUS_SOLD_OUT || $ticket->available_stock <= 0) {
+                    $ticketStatus = TicketStatus::from((string) $ticket->status);
+
+                    if ($ticketStatus === TicketStatus::SOLD_OUT || $ticket->available_stock <= 0) {
                         throw new ApiProblemException(
                             detail: "Ticket #{$ticket->id} ({$ticket->title}) is sold out.",
                             status: 409,
@@ -116,7 +91,7 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
                         );
                     }
 
-                    if ($ticket->status !== Ticket::STATUS_PUBLISHED) {
+                    if (! $ticketStatus->isPurchasable()) {
                         throw new ApiProblemException(
                             detail: "Ticket #{$ticket->id} is not published (status: {$ticket->status}).",
                             status: 409,
@@ -136,15 +111,15 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
                             errorCode: 'INSUFFICIENT_STOCK',
                             extensions: [
                                 'ticket_id' => $ticket->id,
-                                'requested' => $quantity,
+                                'requested_quantity' => $quantity,
                                 'available_stock' => $ticket->available_stock,
                             ],
                         );
                     }
 
-                    $unitPrice = (float) $ticket->price;
-                    $subtotal = round($unitPrice * $quantity, 2);
-                    $totalAmount += $subtotal;
+                    $unitPrice = number_format((float) $ticket->price, 2, '.', '');
+                    $subtotal = bcmul($unitPrice, (string) $quantity, 2);
+                    $totalAmount = bcadd($totalAmount, $subtotal, 2);
 
                     $orderItemsPayload[] = [
                         'ticket_id' => $ticket->id,
@@ -153,25 +128,25 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
                         'subtotal' => $subtotal,
                     ];
 
-                    if (in_array($orderStatus, self::STOCK_HOLDING_STATUSES, true)) {
+                    if ($orderStatus->holdsStock()) {
                         $this->ticketRepository->deductStock($ticket, $quantity);
                     }
                 }
 
-                $isPaid = $orderStatus === Order::STATUS_PAID;
+                $isPaid = $orderStatus === OrderStatus::PAID;
 
                 $orderData = [
                     'user_id' => $user->id,
                     'idempotency_key' => ! blank($idempotencyKey) ? (string) $idempotencyKey : null,
-                    'total_amount' => round($totalAmount, 2),
-                    'status' => $orderStatus,
+                    'total_amount' => $totalAmount,
+                    'status' => $orderStatus->value,
                 ];
 
                 $paymentData = [
                     'payment_method' => $paymentMethod,
                     'transaction_ref' => 'BO-'.strtoupper(Str::random(12)),
-                    'amount' => round($totalAmount, 2),
-                    'status' => $isPaid ? Payment::STATUS_COMPLETED : Payment::STATUS_PENDING,
+                    'amount' => $totalAmount,
+                    'status' => $isPaid ? PaymentStatus::COMPLETED->value : PaymentStatus::PENDING->value,
                     'paid_at' => $isPaid ? now() : null,
                 ];
 
@@ -181,6 +156,12 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
             context: ['user_id' => $user->id],
         );
 
+        $order->load('user');
+
+        if ($orderStatus->holdsStock()) {
+            $this->stockCoordinator->syncDeltaAndInvalidateCaches($normalizedQuantities, isRestore: false);
+        }
+
         Cache::forget('backoffice:dashboard:summary');
 
         return $order;
@@ -188,38 +169,43 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
 
     public function updateOrder(int $id, array $data): Order
     {
-        $newStatus = (string) data_get($data, 'status', '');
+        $targetStatus = OrderStatus::from((string) data_get($data, 'status', OrderStatus::PENDING->value));
+        $deltaQuantities = [];
+        $isRestore = false;
 
         $updatedOrder = $this->executeInTransaction(
-            callback: function () use ($id, $newStatus): Order {
+            callback: function () use ($id, $targetStatus, &$deltaQuantities, &$isRestore): Order {
                 $order = $this->orderRepository->findByIdForUpdate($id);
 
                 if (empty($order)) {
                     throw (new ModelNotFoundException)->setModel(Order::class, [$id]);
                 }
 
-                $currentStatus = $order->status;
+                $currentStatus = OrderStatus::from((string) $order->status);
 
-                if (! blank($newStatus) && $newStatus !== $currentStatus) {
-                    $wasHolding = in_array($currentStatus, self::STOCK_HOLDING_STATUSES, true);
-                    $willRelease = in_array($newStatus, self::STOCK_RELEASED_STATUSES, true);
-                    $wasReleased = in_array($currentStatus, self::STOCK_RELEASED_STATUSES, true);
-                    $willHold = in_array($newStatus, self::STOCK_HOLDING_STATUSES, true);
-
-                    if ($wasHolding && $willRelease) {
-                        $this->restoreOrderStock($order);
-                    } elseif ($wasReleased && $willHold) {
-                        $this->deductOrderStock($order);
+                if ($currentStatus->canTransitionTo($targetStatus)) {
+                    if ($currentStatus->holdsStock() && $targetStatus->releasesStock()) {
+                        $deltaQuantities = $this->stockCoordinator->restoreInDb($order);
+                        $isRestore = true;
+                    } elseif ($currentStatus->releasesStock() && $targetStatus->holdsStock()) {
+                        $deltaQuantities = $this->stockCoordinator->deductInDb($order);
+                        $isRestore = false;
                     }
 
-                    $order = $this->orderRepository->update($order, ['status' => $newStatus]);
+                    $this->syncPaymentsForTransition($order, $currentStatus, $targetStatus);
+
+                    $order = $this->orderRepository->update($order, ['status' => $targetStatus->value]);
                 }
 
                 return $order->load(['user', 'items.ticket', 'payments']);
             },
             operation: 'backoffice.orders.update',
-            context: ['order_id' => $id, 'status' => $newStatus],
+            context: ['order_id' => $id, 'status' => $targetStatus->value],
         );
+
+        if (! empty($deltaQuantities)) {
+            $this->stockCoordinator->syncDeltaAndInvalidateCaches($deltaQuantities, isRestore: $isRestore);
+        }
 
         Cache::forget('backoffice:dashboard:summary');
 
@@ -228,16 +214,19 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
 
     public function deleteOrder(int $id): void
     {
+        $restoredQuantities = [];
+
         $this->executeInTransaction(
-            callback: function () use ($id): void {
+            callback: function () use ($id, &$restoredQuantities): void {
                 $order = $this->orderRepository->findByIdForUpdate($id);
 
                 if (empty($order)) {
                     throw (new ModelNotFoundException)->setModel(Order::class, [$id]);
                 }
 
-                if (in_array($order->status, self::STOCK_HOLDING_STATUSES, true)) {
-                    $this->restoreOrderStock($order);
+                $currentStatus = OrderStatus::from((string) $order->status);
+                if ($currentStatus->holdsStock()) {
+                    $restoredQuantities = $this->stockCoordinator->restoreInDb($order);
                 }
 
                 $this->orderRepository->delete($order);
@@ -246,58 +235,35 @@ class BackofficeOrderService implements BackofficeOrderServiceInterface
             context: ['order_id' => $id],
         );
 
+        if (! empty($restoredQuantities)) {
+            $this->stockCoordinator->syncDeltaAndInvalidateCaches($restoredQuantities, isRestore: true);
+        }
+
         Cache::forget('backoffice:dashboard:summary');
     }
 
-    private function restoreOrderStock(Order $order): void
+    private function syncPaymentsForTransition(Order $order, OrderStatus $fromStatus, OrderStatus $toStatus): void
     {
-        $quantitiesByTicket = [];
-        foreach ($order->items as $item) {
-            $ticketId = (int) $item->ticket_id;
-            $quantitiesByTicket[$ticketId] = (int) data_get($quantitiesByTicket, $ticketId, 0) + (int) $item->quantity;
+        $targetPaymentStatus = $fromStatus->syncedPaymentStatusOnTransition($toStatus);
+        if (empty($targetPaymentStatus)) {
+            return;
         }
-        ksort($quantitiesByTicket);
 
-        foreach ($quantitiesByTicket as $ticketId => $quantity) {
-            $ticket = $this->ticketRepository->findByIdForUpdate($ticketId);
-            if (! empty($ticket)) {
-                $this->ticketRepository->restoreStock($ticket, $quantity);
+        foreach ($order->payments as $payment) {
+            $currentPaymentStatus = PaymentStatus::from((string) $payment->status);
+
+            if ($targetPaymentStatus === PaymentStatus::COMPLETED
+                && in_array($currentPaymentStatus, [PaymentStatus::PENDING, PaymentStatus::REFUNDED], true)) {
+                $payment->update([
+                    'status' => PaymentStatus::COMPLETED->value,
+                    'paid_at' => $payment->paid_at ?? now(),
+                ]);
+            } elseif ($targetPaymentStatus === PaymentStatus::REFUNDED
+                && $currentPaymentStatus === PaymentStatus::COMPLETED) {
+                $payment->update([
+                    'status' => PaymentStatus::REFUNDED->value,
+                ]);
             }
-        }
-    }
-
-    private function deductOrderStock(Order $order): void
-    {
-        $quantitiesByTicket = [];
-        foreach ($order->items as $item) {
-            $ticketId = (int) $item->ticket_id;
-            $quantitiesByTicket[$ticketId] = (int) data_get($quantitiesByTicket, $ticketId, 0) + (int) $item->quantity;
-        }
-        ksort($quantitiesByTicket);
-
-        foreach ($quantitiesByTicket as $ticketId => $quantity) {
-            $ticket = $this->ticketRepository->findByIdForUpdate($ticketId);
-
-            if (empty($ticket)) {
-                throw (new ModelNotFoundException)->setModel(Ticket::class, [$ticketId]);
-            }
-
-            if ($ticket->available_stock < $quantity) {
-                throw new ApiProblemException(
-                    detail: "Insufficient stock to reactivate Order #{$order->id} for Ticket #{$ticket->id}.",
-                    status: 409,
-                    title: 'Insufficient Stock',
-                    type: 'insufficient-stock',
-                    errorCode: 'INSUFFICIENT_STOCK',
-                    extensions: [
-                        'ticket_id' => $ticket->id,
-                        'requested' => $quantity,
-                        'available_stock' => $ticket->available_stock,
-                    ],
-                );
-            }
-
-            $this->ticketRepository->deductStock($ticket, $quantity);
         }
     }
 }

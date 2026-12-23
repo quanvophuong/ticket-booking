@@ -7,11 +7,13 @@ use App\Models\Order;
 use App\Models\Payment;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\Contracts\RedisStockServiceInterface;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\BackofficePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Spatie\Permission\Models\Role;
 use Spatie\Permission\PermissionRegistrar;
 use Tests\TestCase;
@@ -30,7 +32,8 @@ class BackofficeOrdersAndPaymentsTest extends TestCase
         ]);
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
-        Cache::forget('backoffice:dashboard:summary');
+        Cache::flush();
+        Redis::connection()->flushdb();
     }
 
     /**
@@ -276,5 +279,57 @@ class BackofficeOrdersAndPaymentsTest extends TestCase
         $this->actingAs($limitedAdmin, Admin::GUARD_NAME)->getJson('/api/v1/backoffice/payments')->assertForbidden();
         $this->actingAs($limitedAdmin, Admin::GUARD_NAME)->get('/backoffice/orders')->assertForbidden();
         $this->actingAs($limitedAdmin, Admin::GUARD_NAME)->get('/backoffice/payments')->assertForbidden();
+    }
+
+    public function test_backoffice_order_and_payment_mutations_sync_redis_stock_and_ticket_cache(): void
+    {
+        $operator = Admin::query()->where('email', 'admin@ticketbooking.test')->firstOrFail();
+        $user = User::factory()->create(['role' => User::ROLE_CUSTOMER]);
+        $ticket = $this->createTicket([
+            'price' => 100000,
+            'total_stock' => 10,
+            'available_stock' => 10,
+        ]);
+
+        // Warm ticket detail cache & Redis stock key (simulating active flash-sale ticket)
+        $this->getJson("/api/v1/tickets/{$ticket->id}")
+            ->assertOk()
+            ->assertJsonPath('data.available_stock', 10);
+        app(RedisStockServiceInterface::class)->syncTicketStock($ticket->id, 10);
+
+        // Create paid order in Backoffice -> syncs Redis stock to 6 and invalidates cache
+        $orderRes = $this->actingAs($operator, Admin::GUARD_NAME)
+            ->postJson('/api/v1/backoffice/orders', [
+                'user_id' => $user->id,
+                'status' => Order::STATUS_PAID,
+                'items' => [['ticket_id' => $ticket->id, 'quantity' => 4]],
+            ])
+            ->assertCreated();
+
+        $orderId = (int) $orderRes->json('data.id');
+        $paymentId = (int) $orderRes->json('data.payments.0.id');
+
+        $this->assertSame('6', (string) Redis::connection()->get("tb:tickets:stock:{$ticket->id}"));
+        $this->getJson("/api/v1/tickets/{$ticket->id}")
+            ->assertOk()
+            ->assertJsonPath('data.available_stock', 6);
+
+        // Paid -> Cancelled in Backoffice syncs Payment to refunded & restores Redis stock to 10
+        $this->actingAs($operator, Admin::GUARD_NAME)
+            ->putJson("/api/v1/backoffice/orders/{$orderId}", ['status' => Order::STATUS_CANCELLED])
+            ->assertOk();
+
+        $this->assertDatabaseHas('payments', ['id' => $paymentId, 'status' => Payment::STATUS_REFUNDED]);
+        $this->assertSame('10', (string) Redis::connection()->get("tb:tickets:stock:{$ticket->id}"));
+        $this->getJson("/api/v1/tickets/{$ticket->id}")
+            ->assertOk()
+            ->assertJsonPath('data.available_stock', 10);
+
+        // If ticket becomes draft, reactivating cancelled order is blocked (409 TICKET_NOT_AVAILABLE)
+        $ticket->update(['status' => Ticket::STATUS_DRAFT]);
+        $this->actingAs($operator, Admin::GUARD_NAME)
+            ->putJson("/api/v1/backoffice/orders/{$orderId}", ['status' => Order::STATUS_PAID])
+            ->assertStatus(409)
+            ->assertJsonPath('error_code', 'TICKET_NOT_AVAILABLE');
     }
 }

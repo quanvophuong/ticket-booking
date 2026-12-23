@@ -21,6 +21,12 @@ interface TicketRepositoryInterface
 
     public function findById(int $id): ?Ticket;
 
+    /**
+     * @param  array<int, int>  $ids
+     * @return Collection<int, Ticket>
+     */
+    public function findByIds(array $ids): Collection;
+
     public function findByIdForUpdate(int $id): ?Ticket;
 
     /**

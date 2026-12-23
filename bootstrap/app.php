@@ -4,6 +4,7 @@ use App\Exceptions\ApiProblemException;
 use App\Exceptions\ProblemDetailsRenderer;
 use App\Http\Middleware\EnsureAdminApiAuthenticated;
 use App\Http\Middleware\EnsureAdminAuthenticated;
+use App\Http\Middleware\EnsureIdempotencyKey;
 use App\Http\Middleware\EnsureUserHasRole;
 use App\Http\Middleware\ForceJsonResponse;
 use Illuminate\Foundation\Application;
@@ -34,6 +35,7 @@ return Application::configure(basePath: dirname(__DIR__))
 
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
+            'idempotency' => EnsureIdempotencyKey::class,
             'admin.auth' => EnsureAdminAuthenticated::class,
             'admin.api' => EnsureAdminApiAuthenticated::class,
             'permission' => PermissionMiddleware::class,

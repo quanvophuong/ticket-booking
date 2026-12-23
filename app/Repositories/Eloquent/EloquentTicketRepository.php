@@ -5,6 +5,7 @@ namespace App\Repositories\Eloquent;
 use App\Models\Ticket;
 use App\Repositories\Contracts\TicketRepositoryInterface;
 use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Support\Collection;
 
 class EloquentTicketRepository implements TicketRepositoryInterface
 {
@@ -113,6 +114,18 @@ class EloquentTicketRepository implements TicketRepositoryInterface
         return Ticket::query()
             ->withCount('orderItems')
             ->find($id);
+    }
+
+    public function findByIds(array $ids): Collection
+    {
+        if (empty($ids)) {
+            return collect();
+        }
+
+        return Ticket::query()
+            ->select(['id', 'available_stock', 'status'])
+            ->whereIn('id', $ids)
+            ->get();
     }
 
     public function findByIdForUpdate(int $id): ?Ticket

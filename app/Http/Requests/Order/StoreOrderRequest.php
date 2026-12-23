@@ -12,6 +12,18 @@ class StoreOrderRequest extends FormRequest
         return true;
     }
 
+    protected function prepareForValidation(): void
+    {
+        $headerKey = trim((string) $this->header('Idempotency-Key', ''));
+        $bodyKey = trim((string) $this->input('idempotency_key', ''));
+
+        if (! blank($headerKey)) {
+            $this->merge(['idempotency_key' => $headerKey]);
+        } elseif (! blank($bodyKey)) {
+            $this->merge(['idempotency_key' => $bodyKey]);
+        }
+    }
+
     /**
      * @return array<string, mixed>
      */

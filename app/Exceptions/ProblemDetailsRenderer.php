@@ -4,6 +4,7 @@ namespace App\Exceptions;
 
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\JsonResponse;
@@ -47,6 +48,9 @@ class ProblemDetailsRenderer
 
         // Giữ nguyên các HTTP headers của exception (vd: Retry-After, X-RateLimit-Limit, X-RateLimit-Remaining)
         $headers = $e instanceof HttpExceptionInterface ? $e->getHeaders() : [];
+        if ($e instanceof LockTimeoutException) {
+            $headers['Retry-After'] = '2';
+        }
         $headers['Content-Type'] = 'application/problem+json';
 
         return response()->json(
@@ -103,6 +107,16 @@ class ProblemDetailsRenderer
                 'Forbidden',
                 ! blank($e->getMessage()) ? $e->getMessage() : 'You do not have permission to perform this action.',
                 [],
+            ];
+        }
+
+        if ($e instanceof LockTimeoutException) {
+            return [
+                503,
+                'lock-timeout',
+                'Service Busy',
+                'The system is experiencing high concurrency. Please retry shortly.',
+                ['error_code' => 'LOCK_TIMEOUT'],
             ];
         }
 

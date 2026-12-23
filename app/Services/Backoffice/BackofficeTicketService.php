@@ -7,6 +7,8 @@ use App\Models\Ticket;
 use App\Repositories\Contracts\TicketRepositoryInterface;
 use App\Services\Concerns\HandlesTransactions;
 use App\Services\Contracts\BackofficeTicketServiceInterface;
+use App\Services\Contracts\RedisStockServiceInterface;
+use App\Services\Contracts\TicketCacheServiceInterface;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Database\QueryException;
 
@@ -16,6 +18,8 @@ class BackofficeTicketService implements BackofficeTicketServiceInterface
 
     public function __construct(
         private readonly TicketRepositoryInterface $ticketRepository,
+        private readonly TicketCacheServiceInterface $ticketCacheService,
+        private readonly RedisStockServiceInterface $redisStockService,
     ) {}
 
     public function listTicketsForDataTable(array $params): array
@@ -36,7 +40,7 @@ class BackofficeTicketService implements BackofficeTicketServiceInterface
 
     public function createTicket(array $data): Ticket
     {
-        return $this->executeInTransaction(
+        $ticket = $this->executeInTransaction(
             callback: function () use ($data): Ticket {
                 if (blank(data_get($data, 'available_stock'))) {
                     $data['available_stock'] = (int) data_get($data, 'total_stock', 0);
@@ -51,19 +55,29 @@ class BackofficeTicketService implements BackofficeTicketServiceInterface
             operation: 'backoffice.tickets.create',
             context: ['title' => data_get($data, 'title')],
         );
+
+        $this->ticketCacheService->invalidateList();
+        $this->redisStockService->syncTicketStock($ticket->id, (int) $ticket->available_stock);
+
+        return $ticket;
     }
 
     public function updateTicket(int $id, array $data): Ticket
     {
         $ticket = $this->getTicketById($id);
 
-        return $this->executeInTransaction(
+        $updated = $this->executeInTransaction(
             callback: function () use ($ticket, $data): Ticket {
                 return $this->ticketRepository->update($ticket, $data);
             },
             operation: 'backoffice.tickets.update',
             context: ['ticket_id' => $ticket->id],
         );
+
+        $this->ticketCacheService->invalidateTicket($updated->id);
+        $this->redisStockService->syncTicketStock($updated->id, (int) $updated->available_stock);
+
+        return $updated;
     }
 
     public function deleteTicket(int $id): void
@@ -89,6 +103,9 @@ class BackofficeTicketService implements BackofficeTicketServiceInterface
                 operation: 'backoffice.tickets.delete',
                 context: ['ticket_id' => $ticket->id],
             );
+
+            $this->ticketCacheService->invalidateTicket($ticket->id);
+            $this->redisStockService->invalidateTicketStock($ticket->id);
         } catch (QueryException $e) {
             $sqlState = (string) data_get($e->errorInfo, 0, '');
             $driverCode = (int) data_get($e->errorInfo, 1, 0);

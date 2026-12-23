@@ -5,19 +5,23 @@ namespace App\Repositories\Eloquent;
 use App\Models\Order;
 use App\Repositories\Contracts\OrderRepositoryInterface;
 use Illuminate\Contracts\Pagination\CursorPaginator;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 class EloquentOrderRepository implements OrderRepositoryInterface
 {
+    private const RECORDS_TOTAL_CACHE_KEY = 'backoffice:orders:records_total';
+
+    private const RECORDS_TOTAL_TTL_SECONDS = 30;
+
     /**
      * @var array<string, string>
      */
     private const SORTABLE_COLUMNS = [
-        'id' => 'id',
-        'user_id' => 'user_id',
-        'total_amount' => 'total_amount',
-        'status' => 'status',
-        'created_at' => 'created_at',
+        'id' => 'orders.id',
+        'user_id' => 'orders.user_id',
+        'total_amount' => 'orders.total_amount',
+        'status' => 'orders.status',
+        'created_at' => 'orders.created_at',
     ];
 
     public function findByIdForUser(int $orderId, int $userId): ?Order
@@ -72,39 +76,44 @@ class EloquentOrderRepository implements OrderRepositoryInterface
 
     public function paginateForDataTable(array $params): array
     {
-        $recordsTotal = Order::query()->count();
+        $recordsTotal = (int) Cache::remember(
+            self::RECORDS_TOTAL_CACHE_KEY,
+            self::RECORDS_TOTAL_TTL_SECONDS,
+            static fn (): int => Order::query()->count(),
+        );
 
-        $filteredQuery = Order::query()->with(['user', 'items.ticket', 'payments']);
+        $filteredQuery = Order::query()
+            ->select('orders.*')
+            ->with(['user', 'items.ticket', 'payments']);
         $hasFilters = false;
 
-        $search = (string) data_get($params, 'search', '');
+        $search = trim((string) data_get($params, 'search', ''));
         if (! blank($search)) {
             $hasFilters = true;
-            $filteredQuery->where(function ($subQuery) use ($search): void {
-                if (is_numeric($search)) {
-                    $subQuery->where('id', (int) $search)
-                        ->orWhere('idempotency_key', 'like', "%{$search}%");
-                } else {
-                    $subQuery->where('idempotency_key', 'like', "%{$search}%");
-                }
-
-                $subQuery->orWhereHas('user', function ($userQuery) use ($search): void {
-                    $userQuery->where('name', 'like', "%{$search}%")
-                        ->orWhere('email', 'like', "%{$search}%");
-                });
-            });
+            if (is_numeric($search)) {
+                $filteredQuery->where('orders.id', (int) $search);
+            } else {
+                $prefix = $search.'%';
+                $filteredQuery
+                    ->leftJoin('users', 'users.id', '=', 'orders.user_id')
+                    ->where(function ($subQuery) use ($prefix): void {
+                        $subQuery->where('orders.idempotency_key', 'like', $prefix)
+                            ->orWhere('users.name', 'like', $prefix)
+                            ->orWhere('users.email', 'like', $prefix);
+                    });
+            }
         }
 
         $status = (string) data_get($params, 'status', '');
         if (! blank($status)) {
             $hasFilters = true;
-            $filteredQuery->where('status', $status);
+            $filteredQuery->where('orders.status', $status);
         }
 
         $userId = data_get($params, 'user_id');
         if (! blank($userId)) {
             $hasFilters = true;
-            $filteredQuery->where('user_id', (int) $userId);
+            $filteredQuery->where('orders.user_id', (int) $userId);
         }
 
         $createdFrom = (string) data_get($params, 'created_from', '');
@@ -119,12 +128,12 @@ class EloquentOrderRepository implements OrderRepositoryInterface
 
         if (! blank($createdFrom)) {
             $hasFilters = true;
-            $filteredQuery->where('created_at', '>=', $createdFrom.' 00:00:00');
+            $filteredQuery->where('orders.created_at', '>=', $createdFrom.' 00:00:00');
         }
 
         if (! blank($createdTo)) {
             $hasFilters = true;
-            $filteredQuery->where('created_at', '<=', $createdTo.' 23:59:59');
+            $filteredQuery->where('orders.created_at', '<=', $createdTo.' 23:59:59');
         }
 
         $recordsFiltered = $hasFilters
@@ -132,7 +141,7 @@ class EloquentOrderRepository implements OrderRepositoryInterface
             : $recordsTotal;
 
         $requestedSort = (string) data_get($params, 'sort_by', 'id');
-        $sortColumn = (string) data_get(self::SORTABLE_COLUMNS, $requestedSort, 'id');
+        $sortColumn = (string) data_get(self::SORTABLE_COLUMNS, $requestedSort, 'orders.id');
         $sortDir = strtolower((string) data_get($params, 'sort_dir', 'desc')) === 'asc' ? 'asc' : 'desc';
 
         $start = max(0, (int) data_get($params, 'start', 0));
@@ -140,7 +149,7 @@ class EloquentOrderRepository implements OrderRepositoryInterface
 
         $items = $filteredQuery
             ->orderBy($sortColumn, $sortDir)
-            ->orderBy('id', 'desc')
+            ->orderBy('orders.id', 'desc')
             ->skip($start)
             ->take($length)
             ->get();
@@ -158,7 +167,9 @@ class EloquentOrderRepository implements OrderRepositoryInterface
         $order->items()->createMany($itemsData);
         $order->payments()->create($paymentData);
 
-        return $order->load(['user', 'items.ticket', 'payments']);
+        Cache::forget(self::RECORDS_TOTAL_CACHE_KEY);
+
+        return $order->load(['items.ticket', 'payments']);
     }
 
     public function update(Order $order, array $data): Order
@@ -170,10 +181,10 @@ class EloquentOrderRepository implements OrderRepositoryInterface
 
     public function delete(Order $order): void
     {
-        DB::transaction(function () use ($order): void {
-            $order->payments()->delete();
-            $order->items()->delete();
-            $order->delete();
-        });
+        $order->payments()->delete();
+        $order->items()->delete();
+        $order->delete();
+
+        Cache::forget(self::RECORDS_TOTAL_CACHE_KEY);
     }
 }

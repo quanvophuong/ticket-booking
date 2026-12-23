@@ -8,6 +8,7 @@
   - Chạy mọi lệnh artisan/composer qua `docker compose exec app ...`
   - Khi lấy dữ liệu từ mảng/object phải dùng `data_get()` (kèm giá trị mặc định phù hợp) để tránh lỗi/exception khi thiếu key hoặc dữ liệu rỗng.
   - Khi kiểm tra `null`, chuỗi rỗng `''` hoặc mảng rỗng `[]`, phải dùng `empty()` hoặc `blank()` (ưu tiên `blank()` khi giá trị `0` là hợp lệ) thay vì so sánh thủ công `=== null`, `!== null`, `=== ''`, `!== ''` (xem chi tiết tại `.agents/skills/laravel-data-safety/SKILL.md`).
+  - Đặt tên hàm trong code ứng dụng (`app/`) phải đơn giản, trực diện, dễ đọc (`validate*`, `check*`, `get*`, `build*`, `sync*`, `restore*`...); không dùng tiền tố `assert*` ngoài test (vd. dùng `validateTicketForOrder()` hoặc `checkTicketAvailability()` thay vì `assertTicketPurchasable()`).
 
 ## 2. Current Status — Week 1 (v1.0 - Đã hoàn thành 100%)
 - Docker stack chạy ổn định, đã kết nối MySQL Workbench.
@@ -36,8 +37,22 @@
 - **Observability & Scheduler:**
   - `laravel/telescope` (`/telescope`) & `studio/laravel-totem` (`/totem`, prefix `totem_`) bảo vệ chặt chẽ chỉ cho `Super Admin` trên guard `admin` + `scheduler` service (`php artisan schedule:work`) trong `docker-compose.yml`.
 
-## 4. Week 2 Goals (v2.0 - Concurrency & Redis - Tiếp theo)
-- Redis Cache-Aside, Invalidation, chống Cache Stampede.
-- Redis Distributed Lock + Lua Script trừ tồn kho nguyên tử (chống overselling).
-- Middleware Idempotency Key chống duplicate orders.
-- Test 200 CCU + log benchmark.
+## 4. Week 2 Goals (v2.0 - Concurrency & Redis - Đã hoàn thành 100%)
+- Redis Cache-Aside, O(1) Versioned Invalidation, chống Cache Stampede (`TicketCacheService` + `Cache::lock` + TTL jitter).
+- Redis Distributed Lock + Lua Script trừ tồn kho nguyên tử đa vé (`RedisStockService` + bù tồn kho khi DB rollback).
+- Middleware `EnsureIdempotencyKey` (`idempotency`) chống duplicate orders & chặn in-flight (`409 IDEMPOTENCY_IN_FLIGHT`).
+- Benchmark 200 CCU (`php artisan benchmark:week2-concurrency --ccu=200 --stock=50`): `50` HTTP 201, `150` HTTP 409, `0` HTTP 500, **0 oversold** (`docs/week2-concurrency-benchmark.md`) + 44/44 Feature/Unit tests pass.
+
+## Progress Sync Rule (Google Drive Bridge)
+- Sau khi hoàn thành một task đáng kể (API mới, migration, Redis lock/cache, sửa kiến trúc hoặc fix bug khó), hãy cập nhật gọn file `docs/AI_NOTES.md` (giữ dưới 120 dòng) theo 4 mục:
+  1. `Completed Recently`: Task vừa xong & file/endpoint chính.
+  2. `Key Technical Decisions`: Quyết định kỹ thuật mới hoặc package vừa thêm.
+  3. `Open Bugs / Blockers`: Vấn đề còn kẹt, test đang fail hoặc nghi vấn cần review.
+  4. `Next Immediate Tasks`: 1–3 bước tiếp theo trong `.specify/`.
+- KHÔNG dán đoạn code dài, và tuyệt đối KHÔNG ghi nội dung `.env`, mật khẩu, token, API key hay thông tin xác thực vào `docs/AI_NOTES.md`.
+- Nếu người dùng chưa muốn commit ngay nhưng muốn đẩy tiến độ mới lên Google Drive, chạy lệnh `./.git/hooks/post-commit` (không tạo commit mới) để đồng bộ ngay cả 2 file `ticket-booking-git.txt` và `ticket-booking-notes.txt`.
+
+## Multi-Role Agent Skills
+- Khi người dùng yêu cầu phân tích nghiệp vụ, làm rõ edge case hoặc viết spec → nạp và tuân thủ `.agents/skills/ba-analyst/SKILL.md` (chỉ đọc code/viết doc).
+- Khi người dùng yêu cầu review code, `git diff`, PR hoặc audit một module → nạp và tuân thủ `.agents/skills/code-reviewer/SKILL.md` (read-only).
+- Không tự chuyển vai từ Reviewer/BA sang sửa code khi chưa được người dùng xác nhận.

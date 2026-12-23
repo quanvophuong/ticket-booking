@@ -35,9 +35,15 @@ use App\Services\Contracts\BackofficeTicketServiceInterface;
 use App\Services\Contracts\BackofficeUserServiceInterface;
 use App\Services\Contracts\DashboardServiceInterface;
 use App\Services\Contracts\OrderServiceInterface;
+use App\Services\Contracts\OrderStockCoordinatorInterface;
+use App\Services\Contracts\RedisStockServiceInterface;
 use App\Services\Contracts\RoleServiceInterface;
+use App\Services\Contracts\TicketCacheServiceInterface;
 use App\Services\Contracts\TicketServiceInterface;
 use App\Services\OrderService;
+use App\Services\OrderStockCoordinator;
+use App\Services\Redis\RedisStockService;
+use App\Services\Redis\TicketCacheService;
 use App\Services\TicketService;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
@@ -75,6 +81,9 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(BackofficeOrderServiceInterface::class, BackofficeOrderService::class);
         $this->app->bind(BackofficePaymentServiceInterface::class, BackofficePaymentService::class);
         $this->app->bind(DashboardServiceInterface::class, DashboardService::class);
+        $this->app->bind(RedisStockServiceInterface::class, RedisStockService::class);
+        $this->app->bind(TicketCacheServiceInterface::class, TicketCacheService::class);
+        $this->app->bind(OrderStockCoordinatorInterface::class, OrderStockCoordinator::class);
     }
 
     /**
